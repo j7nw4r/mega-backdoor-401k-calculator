@@ -1,14 +1,24 @@
 import type { ReactNode } from "react";
-import type { CalculatorInputs, ProjectionResult } from "../types";
+import type {
+  CalculatorInputs,
+  NumericInputKey,
+  ProjectionResult,
+  WithdrawalStrategy,
+} from "../types";
 import { deferralInfo, realValue } from "../lib/calc";
 import { fmtPct, fmtUSD } from "../lib/format";
 import { LIMITS_YEAR } from "../lib/irs";
+import { strategyMeta, WITHDRAWAL_STRATEGIES } from "../lib/strategies";
 import { validateInputs } from "../lib/validation";
 import { NumberField } from "./NumberField";
+import { SelectField } from "./SelectField";
 
 interface InputsPanelProps {
   inputs: CalculatorInputs;
-  setField: (key: keyof CalculatorInputs, value: number) => void;
+  setField: <K extends keyof CalculatorInputs>(
+    key: K,
+    value: CalculatorInputs[K],
+  ) => void;
   projection: ProjectionResult;
   onReset: () => void;
 }
@@ -60,10 +70,9 @@ function DeferralLimitNote({ inputs }: { inputs: CalculatorInputs }) {
   );
 }
 
-/** Translates the abstract withdrawal *rate* into the concrete dollars it pulls
- *  in year one: rate% of the projected balance at retirement, with a monthly
- *  figure and a today's-dollars equivalent. Mirrors the engine's
- *  firstYearWithdrawal so the panel and the results never disagree. */
+/** Translates the chosen strategy into the concrete dollars it pulls in year
+ *  one, with a monthly figure and a today's-dollars equivalent. Mirrors the
+ *  engine's firstYearWithdrawal so the panel and the results never disagree. */
 function WithdrawalNote({
   inputs,
   projection,
@@ -81,6 +90,21 @@ function WithdrawalNote({
     inputs.inflationPct,
     yearsToRetire,
   );
+  const monthly = `about ${fmtUSD(firstYearWithdrawal / 12)}/mo`;
+
+  // Phrase the detail line for the strategy actually in effect.
+  let detail: string;
+  switch (inputs.withdrawalStrategy) {
+    case "fixedPct":
+      detail = `${fmtPct(inputs.withdrawalRate)} of your ${fmtUSD(finalTotal)} balance at retirement (${monthly}), recomputed on the balance each year.`;
+      break;
+    case "amortize":
+      detail = `Solved to spend your ${fmtUSD(finalTotal)} balance to zero by age ${inputs.lifeExpectancy} (${monthly}).`;
+      break;
+    default:
+      detail = `${fmtPct(inputs.withdrawalRate)} of your ${fmtUSD(finalTotal)} balance at retirement (${monthly}), then grown with inflation.`;
+      break;
+  }
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -91,10 +115,7 @@ function WithdrawalNote({
         {fmtUSD(firstYearWithdrawal)}
         <span className="text-xs font-normal text-slate-400">/yr</span>
       </div>
-      <div className="mt-0.5 text-xs text-slate-500">
-        {fmtPct(inputs.withdrawalRate)} of your {fmtUSD(finalTotal)} balance at
-        retirement, about {fmtUSD(firstYearWithdrawal / 12)}/mo.
-      </div>
+      <div className="mt-0.5 text-xs text-slate-500">{detail}</div>
       {inputs.inflationPct > 0 && yearsToRetire > 0 && (
         <div className="mt-1 text-xs text-slate-400">
           ≈ {fmtUSD(inToday)}/yr in today&rsquo;s dollars.
@@ -112,13 +133,16 @@ export function InputsPanel({
 }: InputsPanelProps) {
   const errors = validateInputs(inputs);
 
-  // Bundle the value, change handler, and any validation error for a field, so
-  // each NumberField can be wired with a single spread.
-  const field = (key: keyof CalculatorInputs) => ({
+  // Bundle the value, change handler, and any validation error for a numeric
+  // field, so each NumberField can be wired with a single spread. Restricted to
+  // NumericInputKey so the enum field (withdrawalStrategy) can't be spread here.
+  const field = (key: NumericInputKey) => ({
     value: inputs[key],
     onChange: (v: number) => setField(key, v),
     error: errors[key],
   });
+
+  const strategy = strategyMeta(inputs.withdrawalStrategy);
 
   return (
     <div className="space-y-5">
@@ -231,14 +255,30 @@ export function InputsPanel({
           max={120}
           hint="age the projection draws down through"
         />
-        <NumberField
-          label="Withdrawal rate"
-          {...field("withdrawalRate")}
-          affix="percent"
-          step={0.1}
-          max={20}
-          hint="of the balance at retirement, year one (the 4% rule)"
+        <SelectField<WithdrawalStrategy>
+          label="Withdrawal strategy"
+          value={inputs.withdrawalStrategy}
+          onChange={(v) => setField("withdrawalStrategy", v)}
+          options={WITHDRAWAL_STRATEGIES.map((s) => ({
+            value: s.value,
+            label: s.label,
+          }))}
+          hint={strategy.hint}
         />
+        {strategy.usesRate && (
+          <NumberField
+            label="Withdrawal rate"
+            {...field("withdrawalRate")}
+            affix="percent"
+            step={0.1}
+            max={20}
+            hint={
+              inputs.withdrawalStrategy === "fixedPct"
+                ? "of the balance, taken every year"
+                : "of the balance at retirement, year one (the 4% rule)"
+            }
+          />
+        )}
         <WithdrawalNote inputs={inputs} projection={projection} />
         <NumberField
           label="Return in retirement"

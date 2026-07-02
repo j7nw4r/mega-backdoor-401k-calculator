@@ -1,5 +1,16 @@
 // Shared types for the projection engine and UI.
 
+/** How the retirement drawdown decides each year's withdrawal amount.
+ *  - constantReal: first year is withdrawalRate% of the balance at retirement,
+ *    then that dollar figure grows with inflation so spending power stays level
+ *    (the classic "4% rule").
+ *  - fixedPct: withdrawalRate% of whatever the balance is at the start of each
+ *    year. Income moves with the market but the account never fully depletes.
+ *  - amortize: spend the balance down to roughly zero by life expectancy. The
+ *    first-year amount is solved from the horizon and real return; the
+ *    withdrawalRate input is ignored. */
+export type WithdrawalStrategy = "constantReal" | "fixedPct" | "amortize";
+
 /** All user-controllable inputs. Dollar fields are whole dollars; percent fields
  *  are human percentages (e.g. 7 means 7%, not 0.07). */
 export interface CalculatorInputs {
@@ -34,8 +45,11 @@ export interface CalculatorInputs {
   // Retirement drawdown (after retirementAge)
   /** Age the drawdown runs through; the last year money may be withdrawn. */
   lifeExpectancy: number;
-  /** First-year withdrawal as a percent of the balance at retirement (the "4%
-   *  rule"); the dollar amount then grows with inflation each year. */
+  /** Which rule governs the yearly withdrawal amount. */
+  withdrawalStrategy: WithdrawalStrategy;
+  /** Withdrawal percent. Its meaning depends on withdrawalStrategy: for
+   *  constantReal it sizes the first year (the "4% rule"); for fixedPct it is
+   *  taken against each year's balance; for amortize it is ignored. */
   withdrawalRate: number;
   /** Annual return during retirement, typically lower as the portfolio derisks. */
   retirementReturnPct: number;
@@ -90,7 +104,8 @@ export interface ProjectionResult {
   totalContributed: number;
   /** finalTotal minus totalContributed minus starting balances = investment growth. */
   totalGrowth: number;
-  /** First-year withdrawal amount (withdrawalRate% of the balance at retirement). */
+  /** First-year withdrawal amount under the chosen strategy (the "planned"
+   *  figure the UI shows, before any depletion clamping). */
   firstYearWithdrawal: number;
   /** Sum of every dollar actually withdrawn across the drawdown phase. */
   totalWithdrawn: number;
@@ -99,6 +114,13 @@ export interface ProjectionResult {
   /** Age the money runs out, or null if it lasts through life expectancy. */
   depletedAge: number | null;
 }
+
+/** The keys of CalculatorInputs whose value is a number (i.e. everything except
+ *  the withdrawalStrategy selector). Lets the numeric form machinery stay strict
+ *  while one enum field lives alongside the numbers. */
+export type NumericInputKey = {
+  [K in keyof CalculatorInputs]: CalculatorInputs[K] extends number ? K : never;
+}[keyof CalculatorInputs];
 
 /** A projection plus its no-mega-backdoor counterpart, for comparison. */
 export interface ComparisonResult {

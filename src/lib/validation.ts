@@ -1,4 +1,4 @@
-import type { CalculatorInputs } from "../types";
+import type { CalculatorInputs, NumericInputKey } from "../types";
 
 /** Field -> human-readable error message for the fields that fail validation. */
 export type FieldErrors = Partial<Record<keyof CalculatorInputs, string>>;
@@ -12,7 +12,7 @@ interface Rule {
 
 // Per-field bounds. Maxima are generous; they exist to catch fat-finger typos,
 // not to constrain legitimate modeling.
-const RULES: Partial<Record<keyof CalculatorInputs, Rule>> = {
+const RULES: Partial<Record<NumericInputKey, Rule>> = {
   currentAge: { min: 16, max: 90, integer: true },
   retirementAge: { min: 17, max: 100, integer: true },
   currentBalancePretax: { min: 0, max: 100_000_000 },
@@ -56,7 +56,7 @@ function rangeError(value: number, rule: Rule): string | undefined {
 export function validateInputs(inputs: CalculatorInputs): FieldErrors {
   const errors: FieldErrors = {};
 
-  for (const key of Object.keys(RULES) as (keyof CalculatorInputs)[]) {
+  for (const key of Object.keys(RULES) as NumericInputKey[]) {
     const message = rangeError(inputs[key], RULES[key]!);
     if (message) errors[key] = message;
   }

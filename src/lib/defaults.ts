@@ -29,7 +29,8 @@ export const DEFAULT_INPUTS: CalculatorInputs = {
   inflationPct: 3,
 
   lifeExpectancy: 90,
-  withdrawalRate: 4, // the classic "4% rule"
+  withdrawalStrategy: "constantReal", // the classic "4% rule"
+  withdrawalRate: 4,
   retirementReturnPct: 5, // a derisked, bond-heavier post-retirement allocation
 
   deferralLimit: DEFERRAL_LIMIT_2026,

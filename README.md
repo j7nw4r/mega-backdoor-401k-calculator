@@ -25,11 +25,20 @@ Live site: https://mega-backdoor-401k-calculator.pages.dev
 - An **inflation-adjusted ("today's dollars") view** of the projected balance,
   discounting nominal dollars by your inflation assumption.
 - A **retirement drawdown** that continues the projection through your life
-  expectancy: a first-year withdrawal of your chosen rate against the balance at
-  retirement (the "4% rule"), grown with inflation each year, pulled pro-rata
-  from the pre-tax and Roth buckets, with the remainder compounding at your
-  in-retirement return. It tells you whether the money lasts or the age it runs
-  out. Taxes on pre-tax withdrawals and RMDs are not modeled.
+  expectancy, with a choice of withdrawal strategy:
+  - **Constant real (the "4% rule")**: a first-year withdrawal of your chosen
+    rate against the balance at retirement, then grown with inflation each year
+    so spending power stays level.
+  - **Fixed % of balance**: your rate against whatever the balance is each year,
+    so income tracks the market and the account never fully depletes.
+  - **Spend to zero**: the level real amount that amortizes the balance to
+    roughly zero by your life expectancy, solved from the horizon and
+    in-retirement return (the withdrawal rate is ignored).
+
+  Whichever you pick, withdrawals are pulled pro-rata from the pre-tax and Roth
+  buckets with the remainder compounding at your in-retirement return, and the
+  app tells you whether the money lasts or the age it runs out. Taxes on pre-tax
+  withdrawals and RMDs are not modeled.
 
 It runs the projection twice (with and without the after-tax contribution) to
 quantify the mega-backdoor gain.

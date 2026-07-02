@@ -27,8 +27,10 @@ function GitHubIcon({ className }: { className?: string }) {
 export default function App() {
   const [inputs, setInputs] = useState<CalculatorInputs>(DEFAULT_INPUTS);
 
-  const setField = (key: keyof CalculatorInputs, value: number) =>
-    setInputs((prev) => ({ ...prev, [key]: value }));
+  const setField = <K extends keyof CalculatorInputs>(
+    key: K,
+    value: CalculatorInputs[K],
+  ) => setInputs((prev) => ({ ...prev, [key]: value }));
 
   // Pure and fast; memoized so it only recomputes when an input changes.
   const comparison = useMemo(() => compare(inputs), [inputs]);
