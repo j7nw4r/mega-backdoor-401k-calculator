@@ -7,6 +7,23 @@ import type {
 import { catchUpForAge } from "./irs";
 
 /**
+ * The level payment that amortizes `principal` to zero over `periods` years at
+ * per-period rate `rate` (the standard annuity PMT). Used by the "spend to zero"
+ * withdrawal strategy with the real return so the payment is constant in today's
+ * dollars. Falls back to straight-line (principal / periods) when the rate is
+ * ~0, the limit of the formula as rate approaches zero.
+ */
+export function amortizedPayment(
+  principal: number,
+  rate: number,
+  periods: number,
+): number {
+  if (periods <= 0) return 0;
+  if (Math.abs(rate) < 1e-9) return principal / periods;
+  return (principal * rate) / (1 - Math.pow(1 + rate, -periods));
+}
+
+/**
  * Project a 401(k) balance to retirement, tracking pre-tax and Roth
  * (mega-backdoor after-tax) buckets separately.
  *
@@ -20,10 +37,11 @@ import { catchUpForAge } from "./irs";
  *     contribution % and the match-limit %, on capped salary. (Real plans may
  *     differ via true-ups; this is the standard simplified model.)
  *
- * After retirementAge the balance enters drawdown: a first-year withdrawal of
- * withdrawalRate% of the retirement balance (the "4% rule"), grown by inflation
- * each year, pulled pro-rata from the pre-tax and Roth buckets and the
- * remainder compounded monthly at retirementReturnPct, through lifeExpectancy.
+ * After retirementAge the balance enters drawdown. How much comes out each year
+ * depends on withdrawalStrategy (see WithdrawalStrategy); whatever the rule, the
+ * amount is spread across 12 months, pulled pro-rata from the pre-tax and Roth
+ * buckets, and the remainder compounds monthly at retirementReturnPct, through
+ * lifeExpectancy.
  */
 export function project(inputs: CalculatorInputs): ProjectionResult {
   const {
@@ -40,6 +58,7 @@ export function project(inputs: CalculatorInputs): ProjectionResult {
     rateOfReturnPct,
     inflationPct,
     lifeExpectancy,
+    withdrawalStrategy,
     withdrawalRate,
     retirementReturnPct,
     deferralLimit,
@@ -120,10 +139,7 @@ export function project(inputs: CalculatorInputs): ProjectionResult {
   const finalTotal = pretax + roth;
   const startingBalance = currentBalancePretax + currentBalanceRoth;
 
-  // Drawdown: ages [retirementAge, lifeExpectancy]. The first year's withdrawal
-  // is withdrawalRate% of the retirement balance; each later year scales that
-  // dollar figure by inflation so spending power stays constant in real terms.
-  const firstYearWithdrawal = (withdrawalRate / 100) * finalTotal;
+  // Drawdown: ages [retirementAge, lifeExpectancy].
   const retireMonthlyRate = retirementReturnPct / 100 / 12;
   // Draw down through life expectancy inclusive (you spend during your final
   // year), so ages run [retirementAge, lifeExpectancy]. Only runs when there is
@@ -133,13 +149,54 @@ export function project(inputs: CalculatorInputs): ProjectionResult {
     years > 0 && lifeExpectancy > retirementAge
       ? Math.floor(lifeExpectancy - retirementAge) + 1
       : 0;
+
+  // The amortized ("spend to zero") first-year payment: the constant real
+  // withdrawal that exhausts the balance over the drawdown horizon. It uses the
+  // real return derived from the rate the monthly engine actually compounds to
+  // ((1 + monthly)^12, not the headline annual rate), so the payment lands the
+  // balance near zero instead of systematically under-spending. It is still an
+  // annual approximation of monthly withdrawals, so the end is near, not exactly,
+  // zero.
+  const effectiveAnnualReturn = Math.pow(1 + retireMonthlyRate, 12) - 1;
+  const realReturn = (1 + effectiveAnnualReturn) / (1 + inflationPct / 100) - 1;
+  const amortizedFirst = amortizedPayment(
+    finalTotal,
+    realReturn,
+    drawdownYears,
+  );
+
+  // The first year's planned withdrawal under the chosen strategy. For
+  // constantReal and fixedPct it is withdrawalRate% of the retirement balance
+  // (which is the start-of-year-one balance); for amortize it is the solved
+  // payment. Reported as-is (before any depletion clamping) for the UI.
+  const firstYearWithdrawal =
+    withdrawalStrategy === "amortize"
+      ? amortizedFirst
+      : (withdrawalRate / 100) * finalTotal;
+
   let totalWithdrawn = 0;
   let depletedAge: number | null = null;
 
   for (let i = 0; i < drawdownYears; i++) {
     const age = retirementAge + i;
-    const yearWithdrawal =
-      firstYearWithdrawal * Math.pow(1 + inflationPct / 100, i);
+    const startBalance = pretax + roth;
+    // Each strategy resolves to one dollar figure for the year, spread evenly
+    // across the twelve months below.
+    let yearWithdrawal: number;
+    switch (withdrawalStrategy) {
+      case "fixedPct":
+        // A flat percent of whatever remains at the start of this year, so the
+        // amount tracks the balance and the account never fully depletes.
+        yearWithdrawal = (withdrawalRate / 100) * startBalance;
+        break;
+      case "amortize":
+      case "constantReal":
+      default:
+        // A level real amount: year one grown by inflation each subsequent year.
+        yearWithdrawal =
+          firstYearWithdrawal * Math.pow(1 + inflationPct / 100, i);
+        break;
+    }
     const monthlyWithdrawal = yearWithdrawal / 12;
     let withdrawnThisYear = 0;
 

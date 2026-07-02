@@ -40,11 +40,18 @@ export function AssumptionsDisclosure() {
             (true-ups, vesting schedules).
           </li>
           <li>
-            In retirement, the first-year withdrawal is your withdrawal rate
-            applied to the balance at retirement (the "4% rule"); that dollar
-            amount then grows with inflation each year so your spending power
-            stays level. Withdrawals are taken pro-rata from the pre-tax and
-            Roth buckets, and the remainder compounds monthly at your
+            In retirement you choose a withdrawal strategy.{" "}
+            <em>Constant real (the "4% rule")</em> takes your rate against the
+            balance at retirement in year one, then grows that dollar amount
+            with inflation so spending power stays level.{" "}
+            <em>Fixed % of balance</em> takes your rate against whatever the
+            balance is each year, so income tracks the market and the account
+            never fully depletes. <em>Spend to zero</em> solves for the level
+            real amount that amortizes the balance to roughly zero by your life
+            expectancy (an annual approximation of the monthly mechanics, so it
+            lands near, not exactly, zero; the withdrawal rate is ignored).
+            Whichever you pick, withdrawals are taken pro-rata from the pre-tax
+            and Roth buckets and the remainder compounds monthly at your
             in-retirement return through your life expectancy. Taxes on pre-tax
             withdrawals and Required Minimum Distributions are not modeled.
           </li>

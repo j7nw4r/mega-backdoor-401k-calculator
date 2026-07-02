@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { compare, deferralInfo, project, realValue } from "./calc";
+import {
+  amortizedPayment,
+  compare,
+  deferralInfo,
+  project,
+  realValue,
+} from "./calc";
 import { DEFAULT_INPUTS } from "./defaults";
 import type { CalculatorInputs } from "../types";
 
@@ -211,6 +217,111 @@ describe("drawdown", () => {
     });
     expect(r.depletedAge).toBeNull();
     expect(r.endBalance).toBeGreaterThan(0);
+  });
+});
+
+describe("withdrawal strategies", () => {
+  // Same clean base as the drawdown suite: exactly $1,000,000 at retirement.
+  const base = (overrides: Partial<CalculatorInputs>) =>
+    project(
+      inputs({
+        currentAge: 64,
+        retirementAge: 65,
+        currentBalancePretax: 1_000_000,
+        currentBalanceRoth: 0,
+        annualSalary: 0,
+        salaryIncreasePct: 0,
+        employeeContribPct: 0,
+        employerMatchPct: 0,
+        afterTaxContribPct: 0,
+        rateOfReturnPct: 0,
+        inflationPct: 0,
+        retirementReturnPct: 0,
+        ...overrides,
+      }),
+    );
+
+  it("fixedPct takes the rate against each year's balance and never depletes", () => {
+    // 10%/yr of the current balance, no growth: year one is 10% of $1M, year two
+    // is 10% of the remaining $900k, and so on. Ends at 1M * 0.9^6.
+    const r = base({
+      withdrawalStrategy: "fixedPct",
+      withdrawalRate: 10,
+      lifeExpectancy: 71, // ages 65..71 = 7 draw years
+    });
+    const draws = r.rows.filter((row) => row.phase === "drawdown");
+    expect(r.firstYearWithdrawal).toBeCloseTo(100_000, 4);
+    expect(draws[0].withdrawal).toBeCloseTo(100_000, 4);
+    expect(draws[1].withdrawal).toBeCloseTo(90_000, 4); // 10% of $900k
+    expect(r.endBalance).toBeCloseTo(1_000_000 * Math.pow(0.9, 7), 2);
+    expect(r.depletedAge).toBeNull(); // a fraction of the balance always remains
+  });
+
+  it("amortize with zero real return is straight-line and lands exactly at zero", () => {
+    // No growth, no inflation: the level payment is simply balance / years.
+    const r = base({
+      withdrawalStrategy: "amortize",
+      withdrawalRate: 4, // ignored by this strategy
+      lifeExpectancy: 70, // ages 65..70 = 6 draw years
+    });
+    expect(r.firstYearWithdrawal).toBeCloseTo(1_000_000 / 6, 4);
+    const draws = r.rows.filter((row) => row.phase === "drawdown");
+    // Constant real payment with 0 inflation is a constant nominal payment.
+    expect(draws[0].withdrawal).toBeCloseTo(draws[5].withdrawal, 4);
+    expect(r.totalWithdrawn).toBeCloseTo(1_000_000, 2);
+    expect(r.endBalance).toBeCloseTo(0, 2);
+    expect(r.depletedAge).toBe(70); // spent to zero right at life expectancy
+  });
+
+  it("amortize ignores the withdrawal rate", () => {
+    const common = {
+      withdrawalStrategy: "amortize" as const,
+      lifeExpectancy: 90,
+      retirementReturnPct: 5,
+      inflationPct: 3,
+    };
+    const a = base({ ...common, withdrawalRate: 3 });
+    const b = base({ ...common, withdrawalRate: 12 });
+    expect(a.firstYearWithdrawal).toBeCloseTo(b.firstYearWithdrawal, 6);
+  });
+
+  it("amortize with positive real return spends more than 4% and ends near zero", () => {
+    const r = base({
+      withdrawalStrategy: "amortize",
+      lifeExpectancy: 90, // ages 65..90 = 26 draw years
+      retirementReturnPct: 5,
+      inflationPct: 3,
+    });
+    // A real return lets you safely spend more than a conservative 4%.
+    expect(r.firstYearWithdrawal).toBeGreaterThan(40_000);
+    // Matching the amortization rate to the engine's effective monthly-compounded
+    // growth lands the balance close to zero. What remains is the annual-vs-monthly
+    // timing approximation, a few percent of the starting sum at most.
+    expect(Math.abs(r.endBalance)).toBeLessThan(1_000_000 * 0.03);
+  });
+
+  it("constantReal remains the default and matches the 4% behavior", () => {
+    // No explicit strategy: DEFAULT_INPUTS supplies constantReal.
+    const r = base({ withdrawalRate: 4, lifeExpectancy: 90 });
+    expect(r.firstYearWithdrawal).toBeCloseTo(40_000, 6);
+  });
+});
+
+describe("amortizedPayment", () => {
+  it("is straight-line when the rate is zero", () => {
+    expect(amortizedPayment(1_000, 0, 10)).toBeCloseTo(100, 9);
+  });
+
+  it("matches the annuity formula for a known one-period case", () => {
+    // One period at 5%: pay back principal plus the period's interest.
+    expect(amortizedPayment(1_000, 0.05, 1)).toBeCloseTo(1_050, 9);
+  });
+
+  it("is zero for a non-positive horizon and rises with the rate", () => {
+    expect(amortizedPayment(1_000, 0.05, 0)).toBe(0);
+    expect(amortizedPayment(1_000, 0.07, 20)).toBeGreaterThan(
+      amortizedPayment(1_000, 0.03, 20),
+    );
   });
 });
 

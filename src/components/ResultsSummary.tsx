@@ -39,12 +39,31 @@ export function ResultsSummary({ comparison, inputs }: ResultsSummaryProps) {
   const realMegaGain = realValue(megaRothGain, inputs.inflationPct, years);
 
   // Drawdown outcome: does the money last, and if not, when does it run out?
-  const depleted = withMega.depletedAge !== null;
+  // Running out exactly at life expectancy is "on plan", not early (this is the
+  // normal outcome for the spend-to-zero strategy), so only a shortfall before
+  // life expectancy counts as depletion.
+  const life = inputs.lifeExpectancy;
+  const depAge = withMega.depletedAge;
+  const depletedEarly = depAge !== null && depAge < life;
   const realFirstWithdrawal = realValue(
     withMega.firstYearWithdrawal,
     inputs.inflationPct,
     years,
   );
+
+  // Strategy-aware phrasing for the drawdown sentence.
+  const firstYearDesc =
+    inputs.withdrawalStrategy === "amortize"
+      ? `solved to spend the balance to zero by age ${life}`
+      : `${inputs.withdrawalRate}% of the balance at retirement`;
+  const evolutionDesc =
+    inputs.withdrawalStrategy === "fixedPct"
+      ? `then recomputed as ${inputs.withdrawalRate}% of the balance each year`
+      : "then grown with inflation";
+  const shortfallAdvice =
+    inputs.withdrawalStrategy === "amortize"
+      ? " A lower in-retirement return than assumed can cause this."
+      : " Lower the withdrawal rate or retire later to close the gap.";
 
   return (
     <div className="space-y-6">
@@ -93,31 +112,36 @@ export function ResultsSummary({ comparison, inputs }: ResultsSummaryProps) {
       {years > 0 && inputs.lifeExpectancy > inputs.retirementAge && (
         <div
           className={`rounded-xl border p-5 ${
-            depleted
+            depletedEarly
               ? "border-amber-300 bg-amber-50"
               : "border-slate-200 bg-slate-50"
           }`}
         >
           <div
             className={`text-sm font-semibold ${
-              depleted ? "text-amber-700" : "text-slate-700"
+              depletedEarly ? "text-amber-700" : "text-slate-700"
             }`}
           >
-            {depleted
-              ? `Your savings run out at age ${withMega.depletedAge}, before age ${inputs.lifeExpectancy}`
-              : `Your savings last through age ${inputs.lifeExpectancy}`}
+            {depletedEarly
+              ? `Your savings run out at age ${depAge}, before age ${life}`
+              : `Your savings last through age ${life}`}
           </div>
           <p className="mt-1 text-sm text-slate-600">
             Withdrawing {fmtUSD(withMega.firstYearWithdrawal)} in the first year
-            ({inputs.withdrawalRate}% of the balance at retirement, about{" "}
-            {fmtUSD(realFirstWithdrawal)} in today&rsquo;s dollars) and growing
-            it with inflation,{" "}
-            {depleted ? (
+            ({firstYearDesc}, about {fmtUSD(realFirstWithdrawal)} in
+            today&rsquo;s dollars), {evolutionDesc},{" "}
+            {depletedEarly ? (
               <>
-                the account is spent down to zero{" "}
-                {inputs.lifeExpectancy - (withMega.depletedAge ?? 0)} years
-                early. Lower the withdrawal rate or retire later to close the
-                gap.
+                the account is spent down to zero {life - (depAge ?? 0)} years
+                early.{shortfallAdvice}
+              </>
+            ) : inputs.withdrawalStrategy === "amortize" ? (
+              <>
+                the balance is drawn down to about{" "}
+                <span className="font-semibold text-slate-900">
+                  {fmtUSD(withMega.endBalance)}
+                </span>{" "}
+                at age {life}, close to zero as intended.
               </>
             ) : (
               <>
@@ -125,7 +149,7 @@ export function ResultsSummary({ comparison, inputs }: ResultsSummaryProps) {
                 <span className="font-semibold text-slate-900">
                   {fmtUSD(withMega.endBalance)}
                 </span>{" "}
-                left over at age {inputs.lifeExpectancy} as an estate.
+                left over at age {life} as an estate.
               </>
             )}
           </p>
